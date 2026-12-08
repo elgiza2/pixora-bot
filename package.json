@@ -1,0 +1,1 @@
+{"description":"Pixora — AI Photo Studio: Telegram bot + Mini App. Pay-per-image with Telegram Stars, free Pollinations image engine, Supabase store. Zero dependencies.","engines":{"node":">=18"},"name":"pixora-bot","private":true,"scripts":{"test":"node test/run.js"},"type":"commonjs","version":"1.0.0"}
