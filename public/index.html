@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pixora — AI Photo Studio</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { color-scheme: dark; }
+  body {
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: #0d0a1a; color: #f2eefc; min-height: 100vh; padding: 16px 16px 32px;
+    background-image: radial-gradient(600px 300px at 80% -10%, rgba(168,85,247,.35), transparent),
+      radial-gradient(500px 300px at 0% 0%, rgba(236,72,153,.25), transparent);
+  }
+  h1 { font-size: 26px; letter-spacing: .5px; }
+  h1 span { background: linear-gradient(90deg,#a855f7,#ec4899,#f59e0b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: #b9aed6; font-size: 13px; margin: 4px 0 16px; }
+  .card { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 16px; padding: 14px; margin-bottom: 14px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .credits { font-weight: 700; color: #fbbf24; }
+  .free { color: #34d399; font-weight: 700; }
+  textarea {
+    width: 100%; min-height: 76px; resize: vertical; border-radius: 12px; border: 1px solid rgba(255,255,255,.15);
+    background: rgba(0,0,0,.35); color: #fff; padding: 12px; font-size: 15px; font-family: inherit;
+  }
+  textarea:focus { outline: 2px solid #a855f7; }
+  .label { font-size: 12px; color: #b9aed6; margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.05); color: #eee;
+    border-radius: 999px; padding: 7px 13px; font-size: 13px; cursor: pointer;
+  }
+  .chip.on { background: linear-gradient(90deg,#a855f7,#ec4899); border-color: transparent; font-weight: 700; }
+  .btn {
+    width: 100%; border: 0; border-radius: 14px; padding: 14px; font-size: 16px; font-weight: 800; cursor: pointer;
+    background: linear-gradient(90deg,#a855f7,#ec4899); color: #fff; margin-top: 14px;
+  }
+  .btn:disabled { opacity: .5; cursor: wait; }
+  .btn.ghost { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2); font-size: 14px; padding: 11px; }
+  .pack { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .pack:last-child { border-bottom: 0; }
+  .pack b { font-size: 14px; } .pack span { color: #b9aed6; font-size: 12px; display: block; }
+  .pack button { border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 800; background: #fbbf24; color: #231303; cursor: pointer; }
+  #result img { width: 100%; border-radius: 14px; display: block; }
+  #result p { color: #b9aed6; font-size: 13px; margin-top: 8px; }
+  #status { text-align: center; color: #b9aed6; font-size: 13px; min-height: 18px; margin-top: 10px; }
+  .gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .gallery img { width: 100%; border-radius: 10px; aspect-ratio: 1; object-fit: cover; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <h1>🎨 <span>Pixora</span></h1>
+  <p class="sub">AI Photo Studio — اكتب وصف، وخد صورة • Type a prompt, get an AI image.</p>
+
+  <div class="card row">
+    <div>💎 Credits: <span class="credits" id="credits">…</span><br><span id="freeBadge" class="free"></span></div>
+    <button class="chip" onclick="refreshMe()">↻ Refresh</button>
+  </div>
+
+  <div class="card">
+    <textarea id="prompt" placeholder="a cute cat astronaut floating in space, cinematic light…"></textarea>
+    <div class="label">Style — الستايل</div>
+    <div class="chips" id="styles"></div>
+    <div class="label">Size — المقاس</div>
+    <div class="chips" id="aspects">
+      <button class="chip on" data-a="square">⬜ Square</button>
+      <button class="chip" data-a="portrait">📱 Portrait</button>
+      <button class="chip" data-a="landscape">🖼️ Wide</button>
+    </div>
+    <button class="btn" id="genBtn" onclick="generate()">✨ Generate — 1 credit</button>
+    <div id="status"></div>
+  </div>
+
+  <div class="card hidden" id="resultCard">
+    <div id="result"></div>
+    <button class="btn ghost" onclick="shareResult()">📤 Share to chat</button>
+  </div>
+
+  <div class="card">
+    <b>💎 Top up with Stars</b>
+    <p class="sub" style="margin:4px 0 8px">1 image = 15 ⭐ · pay inside Telegram, no card.</p>
+    <div id="packs"></div>
+  </div>
+
+  <div class="card">
+    <b>🖼️ Your recent images</b>
+    <div class="gallery" id="gallery" style="margin-top:10px"></div>
+  </div>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+  const user = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
+  const telegramId = user.id || new URLSearchParams(location.search).get('telegram_id') || '';
+  const initData = (tg && tg.initData) || '';
+  let style = 'none', aspect = 'square', lastUrl = '', lastPrompt = '';
+
+  const STYLES = ['none','anime','portrait','cyberpunk','watercolor','pixar','logo','fantasy','product'];
+  const PACKS = [
+    { id: 'single', title: '1 Image', desc: 'Single generation', stars: 15 },
+    { id: 'pack5', title: '5 Images', desc: 'Save 20%', stars: 60 },
+    { id: 'pack20', title: '20 Images', desc: 'Save 33%', stars: 200 },
+    { id: 'pro', title: 'PRO — 100 Images', desc: 'One-time, no expiry', stars: 300 },
+  ];
+
+  document.getElementById('styles').innerHTML = STYLES.map(s =>
+    `<button class="chip ${s==='none'?'on':''}" data-s="${s}">${s==='none'?'✨ No style':s}</button>`).join('');
+  document.querySelectorAll('#styles .chip').forEach(c => c.onclick = () => {
+    document.querySelectorAll('#styles .chip').forEach(x => x.classList.remove('on'));
+    c.classList.add('on'); style = c.dataset.s;
+  });
+  document.querySelectorAll('#aspects .chip').forEach(c => c.onclick = () => {
+    document.querySelectorAll('#aspects .chip').forEach(x => x.classList.remove('on'));
+    c.classList.add('on'); aspect = c.dataset.a;
+  });
+  document.getElementById('packs').innerHTML = PACKS.map(p =>
+    `<div class="pack"><div><b>${p.title}</b><span>${p.desc}</span></div><button onclick="buy('${p.id}')">${p.stars} ⭐</button></div>`).join('');
+
+  async function refreshMe() {
+    if (!telegramId) { document.getElementById('credits').textContent = 'open from Telegram'; return; }
+    try {
+      const q = new URLSearchParams({ telegram_id: telegramId, ...(initData ? { initData } : {}) });
+      const r = await fetch('/api/me?' + q);
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'failed');
+      document.getElementById('credits').textContent = d.credits + ' credit(s)';
+      document.getElementById('freeBadge').textContent = d.free_used ? '' : '🎁 1 FREE image available';
+      document.getElementById('gallery').innerHTML = (d.recent || []).map(g =>
+        `<img src="${g.image_url}" alt="" loading="lazy">`).join('') || '<p style="color:#b9aed6;font-size:13px">No images yet — generate your first one above.</p>';
+    } catch (e) { document.getElementById('status').textContent = 'Could not load balance: ' + e.message; }
+  }
+
+  async function generate() {
+    const prompt = document.getElementById('prompt').value.trim();
+    if (!prompt) { document.getElementById('status').textContent = 'Type a prompt first ✍️'; return; }
+    if (!telegramId) { document.getElementById('status').textContent = 'Open this Studio from the Telegram bot to generate.'; return; }
+    const btn = document.getElementById('genBtn');
+    btn.disabled = true; btn.textContent = '🎨 Generating… (can take ~45s when busy)';
+    document.getElementById('status').textContent = 'Drawing your image…';
+    try {
+      const r = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegram_id: telegramId, prompt, style, aspect, first_name: user.first_name || '' }) });
+      const d = await r.json();
+      if (!d.ok) {
+        document.getElementById('status').textContent = d.error === 'no_credits'
+          ? '💎 Out of credits — buy a pack below (15 ⭐ per image).'
+          : 'Failed: ' + (d.message || d.error);
+        return;
+      }
+      lastUrl = d.image_url; lastPrompt = d.prompt;
+      document.getElementById('resultCard').classList.remove('hidden');
+      document.getElementById('result').innerHTML = `<img src="${d.image_url}" alt=""><p>${d.prompt}</p>`;
+      document.getElementById('status').textContent = `Done ✨ — ${d.credits_left} credit(s) left.`;
+      refreshMe();
+    } catch (e) { document.getElementById('status').textContent = 'Network error: ' + e.message; }
+    finally { btn.disabled = false; btn.textContent = '✨ Generate — 1 credit'; }
+  }
+
+  async function buy(pack) {
+    if (!telegramId) { document.getElementById('status').textContent = 'Open this Studio from the Telegram bot to pay.'; return; }
+    try {
+      const r = await fetch('/api/invoice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegram_id: telegramId, pack }) });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error);
+      if (tg && tg.openInvoice) {
+        tg.openInvoice(d.invoice_link, (status) => {
+          document.getElementById('status').textContent = status === 'paid' ? '✅ Paid! Credits added — refreshing…' : 'Payment: ' + status;
+          if (status === 'paid') setTimeout(refreshMe, 1500);
+        });
+      } else { window.open(d.invoice_link, '_blank'); }
+    } catch (e) { document.getElementById('status').textContent = 'Payment error: ' + e.message; }
+  }
+
+  function shareResult() {
+    if (tg && tg.switchInlineQuery) { tg.switchInlineQuery(lastPrompt, ['users', 'groups']); return; }
+    if (lastUrl) window.open(lastUrl, '_blank');
+  }
+
+  refreshMe();
+</script>
+</body>
+</html>
